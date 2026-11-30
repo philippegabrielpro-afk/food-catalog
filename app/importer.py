@@ -5,7 +5,7 @@ import hashlib
 import io
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .catalog import normalize_text
@@ -17,6 +17,7 @@ CIQUAL_VERSION = "2025-11-03"
 CIQUAL_SOURCE_URL = "https://doi.org/10.57745/RDMHWY"
 CIQUAL_LICENSE = "Licence Ouverte 2.0 (Etalab)"
 CIQUAL_DATA_FILE = Path(__file__).parent / "data" / "ciqual-2025-foods.csv"
+CURATED_DATA_FILE = Path(__file__).parent / "data" / "curated-foods.csv"
 
 
 class ImportVersionConflict(ValueError):
@@ -149,3 +150,68 @@ def import_ciqual(db: Session, path: Path = CIQUAL_DATA_FILE, *, commit: bool = 
         "foods_updated": updated,
         "duplicate": False,
     }
+
+
+def apply_curated_catalog(
+    db: Session,
+    path: Path = CURATED_DATA_FILE,
+    *,
+    commit: bool = True,
+) -> dict:
+    """Apply non-destructive search priorities and aliases to imported foods."""
+    if not path.exists():
+        return {"rows": 0, "matched": 0, "missing": 0}
+
+    db.execute(update(Food).values(search_priority=0))
+    rows = list(csv.DictReader(io.StringIO(path.read_text(encoding="utf-8"), newline="")))
+    matched = 0
+
+    for row in rows:
+        code = row["ciqual_code"].strip()
+        reference = db.scalar(
+            select(NutritionReference)
+            .where(
+                NutritionReference.source == CIQUAL_SOURCE,
+                NutritionReference.external_code == code,
+            )
+            .order_by(NutritionReference.created_at.desc())
+        )
+        if reference is None:
+            continue
+        food = db.get(Food, reference.food_id)
+        if food is None:
+            continue
+
+        priority_text = (row.get("priority") or "0").strip()
+        try:
+            priority = int(priority_text)
+        except ValueError as exc:
+            raise ValueError(f"Invalid curated priority for Ciqual {code}: {priority_text}") from exc
+        food.search_priority = min(max(priority, 0), 100)
+
+        aliases = (row.get("aliases") or "").strip()
+        for value in (part.strip() for part in aliases.split("|")):
+            normalized = normalize_text(value)
+            if not normalized or normalized == food.normalized_name:
+                continue
+            existing = next(
+                (alias for alias in food.aliases if alias.normalized_value == normalized),
+                None,
+            )
+            if existing is None:
+                food.aliases.append(
+                    FoodAlias(
+                        value=value,
+                        normalized_value=normalized,
+                        kind="curated",
+                    )
+                )
+            elif existing.kind == "curated":
+                existing.value = value
+        matched += 1
+
+    if commit:
+        db.commit()
+    else:
+        db.flush()
+    return {"rows": len(rows), "matched": matched, "missing": len(rows) - matched}
