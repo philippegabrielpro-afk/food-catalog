@@ -21,16 +21,17 @@ from .catalog import (
 )
 from .config import get_settings
 from .database import SessionLocal, get_db
-from .importer import ImportVersionConflict, import_ciqual
+from .importer import ImportVersionConflict, apply_curated_catalog, import_ciqual
 from .models import Food
 from .schemas import FoodOut, FoodWrite, ImportResult
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if get_settings().auto_import_ciqual:
-        with SessionLocal() as db:
+    with SessionLocal() as db:
+        if get_settings().auto_import_ciqual:
             import_ciqual(db)
+        apply_curated_catalog(db)
     yield
 
 
@@ -161,7 +162,8 @@ def admin_update_food(food_id: UUID, payload: FoodWrite, db: Session = Depends(g
 def admin_import_ciqual(db: Session = Depends(get_db)):
     try:
         result = import_ciqual(db, commit=False)
-        record_audit(db, "ciqual_import_requested", result)
+        curated = apply_curated_catalog(db, commit=False)
+        record_audit(db, "ciqual_import_requested", {**result, "curated": curated})
         db.commit()
         return result
     except ImportVersionConflict as exc:
