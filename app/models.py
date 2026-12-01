@@ -27,6 +27,7 @@ class Food(Base):
     group_name: Mapped[str | None] = mapped_column(String(180), index=True)
     subgroup_name: Mapped[str | None] = mapped_column(String(180), index=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    search_priority: Mapped[int] = mapped_column(Integer, default=0, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
 

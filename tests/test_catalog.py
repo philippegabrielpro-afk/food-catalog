@@ -1,14 +1,14 @@
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 import app.importer as importer_module
 from app.catalog import list_search
 from app.database import Base
-from app.importer import ImportVersionConflict, import_ciqual
+from app.importer import ImportVersionConflict, apply_curated_catalog, import_ciqual
 from app.models import Food, NutritionReference
 
 
@@ -46,6 +46,27 @@ def test_ciqual_import_search_versioning_and_idempotency(tmp_path: Path, monkeyp
         assert matches[0]["reference"]["source"] == "Ciqual"
         assert matches[0]["reference"]["carbs_per_100g"] == 32.9
         assert matches[0]["reference"]["source_version"] == "test-2025"
+
+        curated = tmp_path / "curated.csv"
+        curated.write_text(
+            "ciqual_code,priority,aliases\n"
+            '9999,100,"riz brun|riz complet quotidien"\n'
+            '9125,80,"riz basmati cuit"\n',
+            encoding="utf-8",
+        )
+        applied = apply_curated_catalog(db, curated)
+        assert applied == {"rows": 2, "matched": 2, "missing": 0}
+        assert db.get(Food, matches[0]["id"]).search_priority == 80
+        curated_match = list_search(db, "riz brun", 5)
+        assert curated_match[0]["canonical_name"] == "Riz complet, cuit"
+
+        # Reapplying is non-destructive and must not duplicate curated aliases.
+        applied_again = apply_curated_catalog(db, curated)
+        assert applied_again == applied
+        completed = db.scalar(
+            select(Food).where(Food.canonical_name == "Riz complet, cuit")
+        )
+        assert len([alias for alias in completed.aliases if alias.kind == "curated"]) == 2
 
         food = db.get(Food, matches[0]["id"])
         for reference in food.references:

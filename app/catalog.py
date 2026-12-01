@@ -114,7 +114,12 @@ def list_search(db: Session, query: str, limit: int) -> list[dict]:
     ).all()
     ranked = sorted(
         ((food, _match_score(normalized, food)) for food in foods),
-        key=lambda item: (-item[1], len(item[0].canonical_name), item[0].canonical_name),
+        key=lambda item: (
+            -(item[1] + min(max(item[0].search_priority, 0), 100) / 2000),
+            -item[1],
+            len(item[0].canonical_name),
+            item[0].canonical_name,
+        ),
     )
     return [serialize_food(food, score) for food, score in ranked[:limit] if score > 0]
 

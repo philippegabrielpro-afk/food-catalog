@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -259,12 +259,28 @@ def test_alembic_upgrade_keeps_existing_food_and_references(tmp_path):
     root = Path(__file__).resolve().parents[1]
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "0001_initial"], cwd=root, env=env, check=True, capture_output=True)
     engine = create_engine(env["FOOD_CATALOG_DATABASE_URL"])
-    with Session(engine) as db:
-        food = Food(canonical_name="Existing rice", normalized_name="existing rice")
-        db.add(food)
-        db.flush()
-        db.add(NutritionReference(food_id=food.id, source="manual", external_code="old", source_version="1", carbs_per_100g=30, raw_value="30", qualifier="exact"))
-        db.commit()
+    # Insert through the historical 0001 schema: the current ORM already
+    # contains columns introduced by later migrations and must not be used here.
+    food_id = str(uuid4())
+    reference_id = str(uuid4())
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO food "
+                "(id, canonical_name, normalized_name, group_name, subgroup_name, active, created_at, updated_at) "
+                "VALUES (:id, :name, :normalized, NULL, NULL, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            ),
+            {"id": food_id, "name": "Existing rice", "normalized": "existing rice"},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO nutrition_reference "
+                "(id, food_id, source, external_code, source_version, carbs_per_100g, raw_value, qualifier, "
+                "source_url, license_name, preferred, created_at) "
+                "VALUES (:id, :food_id, 'manual', 'old', '1', 30, '30', 'exact', NULL, NULL, 1, CURRENT_TIMESTAMP)"
+            ),
+            {"id": reference_id, "food_id": food_id},
+        )
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=root, env=env, check=True, capture_output=True)
     with Session(engine) as db:
         assert db.scalar(select(func.count()).select_from(Food)) == 1
