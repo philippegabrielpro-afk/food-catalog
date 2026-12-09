@@ -99,7 +99,7 @@ def test_api_auth_manual_catalog_and_no_health_payload():
 
         search = client.get(
             "/v1/foods/search",
-            params={"q": "riz maison"},
+            params={"q": "riz maison", "scope": "all"},
             headers={"X-API-Key": settings.api_key},
         )
         assert search.status_code == 200
