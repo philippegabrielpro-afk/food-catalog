@@ -73,6 +73,13 @@ def serialize_food(
     return {
         "id": food.id,
         "canonical_name": food.canonical_name,
+        "display_name": (
+            min(
+                (alias.value for alias in food.aliases if alias.kind == "curated"),
+                key=len,
+                default=food.canonical_name,
+            ) if food.search_priority > 0 else food.canonical_name
+        ),
         "group_name": food.group_name,
         "subgroup_name": food.subgroup_name,
         "aliases": sorted(alias.value for alias in food.aliases),
@@ -99,14 +106,17 @@ def _match_score(query: str, food: Food) -> float:
     return best
 
 
-def list_search(db: Session, query: str, limit: int) -> list[dict]:
+def list_search(db: Session, query: str, limit: int, *, scope: str = "all") -> list[dict]:
+    if scope not in {"curated", "all"}:
+        raise ValueError("Invalid food search scope")
     normalized = normalize_text(query)
     if len(normalized) < 2:
         return []
+    statement = select(Food).where(Food.active.is_(True))
+    if scope == "curated":
+        statement = statement.where(Food.search_priority > 0)
     foods = db.scalars(
-        select(Food)
-        .where(Food.active.is_(True))
-        .options(
+        statement.options(
             selectinload(Food.aliases),
             selectinload(Food.tags),
             selectinload(Food.references),
