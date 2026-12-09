@@ -125,8 +125,22 @@ def list_search(db: Session, query: str, limit: int, *, scope: str = "all") -> l
             selectinload(Food.references),
         )
     ).all()
+    # SequenceMatcher can yield a positive score for entirely unrelated names.
+    # Require an actual word/prefix match in the name or an alias before ranking.
+    # Category tags still contribute to scoring but do not qualify a food by themselves.
+    query_tokens = normalized.split()
+    def relevant(food: Food) -> bool:
+        labels = [food.normalized_name, *(alias.normalized_value for alias in food.aliases)]
+        return any(
+            term.startswith(token) or token.startswith(term)
+            for label in labels
+            for token in label.split()
+            for term in query_tokens
+            if len(term) >= 2 and len(token) >= 2
+        )
+
     ranked = sorted(
-        ((food, _match_score(normalized, food)) for food in foods),
+        ((food, _match_score(normalized, food)) for food in foods if relevant(food)),
         key=lambda item: (
             -(item[1] + min(max(item[0].search_priority, 0), 100) / 2000),
             -item[1],
