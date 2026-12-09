@@ -107,11 +107,14 @@ def _match_score(query: str, food: Food) -> float:
 
 
 def list_search(db: Session, query: str, limit: int, *, scope: str = "all") -> list[dict]:
-    if scope not in {"curated", "all"}:
+    if scope not in {"generic", "curated", "all"}:
         raise ValueError("Invalid food search scope")
     normalized = normalize_text(query)
     if len(normalized) < 2:
         return []
+    if scope == "generic":
+        from .generic import search_generic
+        return search_generic(db, query, limit, _match_score)
     statement = select(Food).where(Food.active.is_(True))
     if scope == "curated":
         statement = statement.where(Food.search_priority > 0)
@@ -155,6 +158,12 @@ def get_food_by_reference(
     external_code: str,
     source_version: str | None = None,
 ) -> dict:
+    if source == "FoodCatalogGeneric":
+        from .generic import get_generic_reference
+        result = get_generic_reference(db, external_code, source_version)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Reference not found")
+        return result
     statement = (
         select(Food, NutritionReference)
         .join(
