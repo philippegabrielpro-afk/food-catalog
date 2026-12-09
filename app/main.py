@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path as FilePath
 from uuid import UUID
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
@@ -97,9 +98,10 @@ def readiness(db: Session = Depends(get_db)):
 def search_foods(
     q: str = Query(min_length=2, max_length=300),
     limit: int = Query(default=8, ge=1, le=30),
+    scope: Literal["curated", "all"] = Query(default="curated"),
     db: Session = Depends(get_db),
 ):
-    return list_search(db, q, limit)
+    return list_search(db, q, limit, scope=scope)
 
 
 @app.get(
