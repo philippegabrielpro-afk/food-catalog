@@ -24,6 +24,7 @@ class FoodOut(BaseModel):
     id: UUID
     canonical_name: str
     display_name: str | None = None
+    group_source_codes: list[str] = Field(default_factory=list)
     group_name: str | None = None
     subgroup_name: str | None = None
     aliases: list[str] = Field(default_factory=list)
