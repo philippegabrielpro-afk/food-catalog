@@ -1,0 +1,13 @@
+group_id,display_name,ciqual_codes
+betterave,Betterave,20003|20091
+carotte,Carotte,20352|20353
+pomme,Pomme,13176|13396|13175
+pates_cuites,Pâtes cuites,9811|9816|9871|9877
+lentilles_cuites,Lentilles cuites,20360|20588|20589|20587
+lait,Lait,19016|19033|19039
+riz_blanc_cuit,Riz blanc cuit,9104|9105
+croissant,Croissant,7603|7619
+creme_dessert,Crème dessert,39230|39511
+pomme_de_terre_cuite,Pomme de terre cuite,4048|4003
+confiture,Confiture,31037|31006|30999
+cereales_petit_dejeuner,Céréales petit-déjeuner,32003|32031

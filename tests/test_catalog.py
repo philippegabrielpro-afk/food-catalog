@@ -133,3 +133,37 @@ def test_curated_only_search_preserves_full_catalog_and_food_identity(tmp_path: 
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+
+def test_generic_group_average_provenance_and_reference_retrieval():
+    from app.generic import generic_groups, materialize_group, get_generic_reference
+    from app.catalog import get_food_by_reference
+    from fastapi import HTTPException
+
+    assert len(generic_groups()) >= 5
+    assert next(g for g in generic_groups() if g.slug == "betterave").codes == ("20003", "20091")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine) as db:
+            import_ciqual(db)
+            result = list_search(db, "betterave", 10, scope="generic")
+            assert len(result) == 1
+            item = result[0]
+            assert item["display_name"] == "Betterave"
+            assert item["reference"]["source"] == "FoodCatalogGeneric"
+            assert item["reference"]["external_code"] == "betterave"
+            assert item["group_source_codes"] == ["20003", "20091"]
+            assert item["reference"]["carbs_per_100g"] == pytest.approx((7.13 + 6.34) / 2)
+            fetched = get_food_by_reference(db, "FoodCatalogGeneric", "betterave", "1")
+            assert fetched["reference"] == item["reference"]
+            with pytest.raises(HTTPException) as exc:
+                get_food_by_reference(db, "FoodCatalogGeneric", "betterave", "0")
+            assert exc.value.status_code == 404
+            full = list_search(db, "betterave", 20, scope="all")
+            assert len(full) >= 2
+            assert all(x["reference"]["source"] == "Ciqual" for x in full)
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
