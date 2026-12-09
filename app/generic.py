@@ -104,6 +104,18 @@ def materialize_group(db: Session, group: GenericGroup) -> dict:
 def search_generic(db: Session, query: str, limit: int, matcher) -> list[dict]:
     from .catalog import list_search, normalize_text
 
+    normalized = normalize_text(query)
+    query_tokens = normalized.split()
+
+    def relevant(name: str) -> bool:
+        # Fuzzy scores alone are non-zero even for unrelated food names.
+        # Require a matching token or prefix to avoid noisy suggestions.
+        tokens = normalize_text(name).split()
+        return any(
+            candidate.startswith(term) or term.startswith(candidate)
+            for term in query_tokens for candidate in tokens
+        )
+
     groups = generic_groups()
     excluded_codes = {code for group in groups for code in group.codes}
     # All curated entries are kept, except those represented by a group.
@@ -113,9 +125,11 @@ def search_generic(db: Session, query: str, limit: int, matcher) -> list[dict]:
         reference = item.get("reference") or {}
         if reference.get("source") == "Ciqual" and reference.get("external_code") in excluded_codes:
             continue
-        ranked.append((float(item.get("match_score") or 0), item))
-    normalized = normalize_text(query)
+        if relevant(item.get("display_name") or item["canonical_name"]):
+            ranked.append((float(item.get("match_score") or 0), item))
     for group in groups:
+        if not relevant(group.name):
+            continue
         item = materialize_group(db, group)
         mock = SimpleNamespace(normalized_name=normalize_text(group.name), aliases=[], tags=[])
         score = matcher(normalized, mock)
