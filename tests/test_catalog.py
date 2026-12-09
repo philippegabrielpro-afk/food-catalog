@@ -97,3 +97,39 @@ def test_ciqual_import_search_versioning_and_idempotency(tmp_path: Path, monkeyp
 
     Base.metadata.drop_all(engine)
     engine.dispose()
+
+
+
+def test_curated_only_search_preserves_full_catalog_and_food_identity(tmp_path: Path):
+    source = tmp_path / "source.csv"
+    source.write_text(
+        "ciqual_code,name_fr,group_name_fr,subgroup_name_fr,carbs_raw,carbs_g_100g,carbs_qualifier\n"
+        '9125,"Riz basmati, cuit, sans sel ajouté",céréales,riz,"32,9",32.9,exact\n'
+        '9999,"Riz basmati, cuit, autre variante",céréales,riz,"25,8",25.8,exact\n',
+        encoding="utf-8",
+    )
+    curated = tmp_path / "curated.csv"
+    curated.write_text(
+        "ciqual_code,priority,aliases\n"
+        '9125,100,"Riz basmati cuit"\n',
+        encoding="utf-8",
+    )
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine) as db:
+            import_ciqual(db, source)
+            apply_curated_catalog(db, curated)
+            short = list_search(db, "riz basmati cuit", 10, scope="curated")
+            assert len(short) == 1
+            assert short[0]["display_name"] == "Riz basmati cuit"
+            assert short[0]["canonical_name"] == "Riz basmati, cuit, sans sel ajouté"
+            assert short[0]["reference"]["external_code"] == "9125"
+            full = list_search(db, "riz basmati cuit", 10, scope="all")
+            assert len(full) == 2
+            assert {food["reference"]["external_code"] for food in full} == {"9125", "9999"}
+            with pytest.raises(ValueError):
+                list_search(db, "riz", 10, scope="unknown")
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
