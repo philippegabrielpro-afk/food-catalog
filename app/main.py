@@ -98,7 +98,7 @@ def readiness(db: Session = Depends(get_db)):
 def search_foods(
     q: str = Query(min_length=2, max_length=300),
     limit: int = Query(default=8, ge=1, le=30),
-    scope: Literal["curated", "all"] = Query(default="curated"),
+    scope: Literal["generic", "curated", "all"] = Query(default="generic"),
     db: Session = Depends(get_db),
 ):
     return list_search(db, q, limit, scope=scope)
