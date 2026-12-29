@@ -328,3 +328,102 @@ def test_import_and_audit_are_one_transaction(client, monkeypatch):
     with pytest.raises(RuntimeError, match="Audit unavailable"):
         client.post("/v1/admin/imports/ciqual")
     assert client.get("/v1/admin/imports").json() == []
+
+
+
+def test_generic_admin_create_edit_disable_restore_and_search(client):
+    from app.models import GenericFood
+    # Import the official reference catalog once. It must remain untouched.
+    assert client.post("/v1/admin/imports/ciqual").status_code == 200
+    consumer = {"X-API-Key": get_settings().api_key}
+    initial = client.get("/v1/admin/generic-foods").json()
+    assert len(initial) == 12
+    rice = next(item for item in initial if item["slug"] == "riz_blanc_cuit")
+    assert rice["carbs_per_100g"] == pytest.approx(32.45)
+    assert rice["carbs_override"] is None
+
+    updated = client.put("/v1/admin/generic-foods/riz_blanc_cuit", json={
+        "display_name": "Riz blanc cuit",
+        "aliases": ["riz vapeur"],
+        "carbs_per_100g": 31,
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["carbs_per_100g"] == 31
+    assert updated.json()["carbs_override"] == 31
+    found = client.get("/v1/foods/search?q=riz+vapeur&scope=generic", headers=consumer)
+    assert found.status_code == 200
+    assert found.json()[0]["reference"]["source"] == "FoodCatalogGeneric"
+    assert found.json()[0]["reference"]["carbs_per_100g"] == 31
+    direct = client.get("/v1/references/FoodCatalogGeneric/riz_blanc_cuit", headers=consumer)
+    assert direct.json()["reference"]["carbs_per_100g"] == 31
+    official = client.get("/v1/references/Ciqual/9104", headers=consumer)
+    assert official.json()["reference"]["carbs_per_100g"] == 33.2
+
+    created = client.post("/v1/admin/generic-foods", json={
+        "display_name": "Purée test",
+        "aliases": ["purée de maison"],
+        "carbs_per_100g": 18.5,
+    })
+    assert created.status_code == 201, created.text
+    code = created.json()["slug"]
+    assert code.startswith("custom_")
+    assert client.get("/v1/foods/search?q=puree+de+maison&scope=generic", headers=consumer).json()[0]["reference"]["external_code"] == code
+    assert client.get(f"/v1/references/FoodCatalogGeneric/{code}", headers=consumer).json()["reference"]["carbs_per_100g"] == 18.5
+    changed = client.put(f"/v1/admin/generic-foods/{code}", json={
+        "display_name": "Purée test",
+        "aliases": ["purée de maison"],
+        "carbs_per_100g": 19,
+    })
+    assert changed.status_code == 200
+    assert changed.json()["carbs_per_100g"] == 19
+    assert client.put(f"/v1/admin/generic-foods/{code}", json={
+        "display_name": "Purée test", "aliases": [], "carbs_per_100g": None,
+    }).status_code == 422
+    assert client.delete(f"/v1/admin/generic-foods/{code}").json()["active"] is False
+    assert not any(item["reference"]["external_code"] == code for item in
+                   client.get("/v1/foods/search?q=puree+test&scope=generic", headers=consumer).json())
+    assert client.post(f"/v1/admin/generic-foods/{code}/restore").json()["active"] is True
+    assert client.get("/v1/foods/search?q=puree+test&scope=generic", headers=consumer).json()[0]["reference"]["external_code"] == code
+    # A second seed/import must not overwrite edits or silently reactivate rows.
+    from app.generic import seed_generic_foods
+    with Session(client.engine) as db:
+        seed_generic_foods(db)
+        assert db.get(GenericFood, "riz_blanc_cuit").carbs_override == 31
+    audits = client.get("/v1/admin/audit").json()
+    assert any(entry["action"] == "generic_food_deactivated" for entry in audits)
+    assert any(entry["action"] == "generic_food_updated" for entry in audits)
+
+
+def test_generic_admin_does_not_accept_consumer_credentials(client):
+    consumer = {"X-API-Key": get_settings().api_key}
+    assert client.get("/v1/admin/generic-foods", headers=consumer).status_code == 401
+    assert client.post("/v1/admin/generic-foods", headers=consumer, json={}).status_code == 401
+    assert client.put("/v1/admin/generic-foods/riz_blanc_cuit", headers=consumer, json={}).status_code == 401
+    assert client.delete("/v1/admin/generic-foods/riz_blanc_cuit", headers=consumer).status_code == 401
+
+
+
+def test_production_localhost_ssh_tunnel_login_is_same_origin_only(client):
+    auth_module._login_failures.clear()
+    settings = get_settings()
+    previous = settings.environment
+    settings.environment = "production"
+    try:
+        # localhost is accessed over an authenticated SSH tunnel; the VPS API
+        # is bound to 127.0.0.1 and never exposed on a public interface.
+        response = client.post(
+            "/v1/admin/session",
+            headers={"Origin": "http://localhost:8080", "Host": "localhost:8080"},
+            json={"username": "admin", "password": "dev-admin-password"},
+        )
+        assert response.status_code == 200
+        assert "Secure" in response.headers["set-cookie"]
+        blocked = client.post(
+            "/v1/admin/session",
+            headers={"Origin": "http://example.com:8080", "Host": "example.com:8080"},
+            json={"username": "admin", "password": "dev-admin-password"},
+        )
+        assert blocked.status_code == 403
+    finally:
+        settings.environment = previous
+        auth_module._login_failures.clear()

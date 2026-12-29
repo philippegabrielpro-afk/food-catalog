@@ -11,7 +11,7 @@
 <body>
   <header class="masthead">
     <a class="brand" href="/admin"><span class="brand-mark" aria-hidden="true">F</span><span>Food Catalog<small>Le référentiel, simplement.</small></span></a>
-    <div class="header-right"><span class="pill">Administration · v0.3.0</span><button id="logout" class="quiet hidden" type="button">Déconnexion</button></div>
+    <div class="header-right"><span class="pill">Administration · v0.5.0</span><button id="logout" class="quiet hidden" type="button">Déconnexion</button></div>
   </header>
   <main>
     <section id="login-panel" class="login-card">
@@ -28,8 +28,8 @@
       <p class="hint">Connexion sécurisée par une session temporaire. Le mot de passe n’est jamais conservé dans le navigateur.</p>
     </section>
     <div id="workspace" class="hidden">
-      <div class="intro"><div><span class="eyebrow">Référentiel alimentaire</span><h1>Le catalogue</h1><p>Une source claire pour chaque valeur. Un historique pour chaque changement.</p></div><button id="new-food" class="primary" type="button">+ Nouvel aliment</button></div>
-      <nav class="tabs" aria-label="Sections"><button class="tab active" data-tab="catalog" type="button">Aliments</button><button class="tab" data-tab="imports" type="button">Imports Ciqual</button><button class="tab" data-tab="audit" type="button">Journal des modifications</button></nav>
+      <div class="intro"><div><span class="eyebrow">Référentiel alimentaire</span><h1>Le catalogue générique</h1><p>Ajoutez, corrigez et désactivez les aliments courants sans modifier Ciqual.</p></div><button id="new-food" class="primary" type="button">+ Nouvel aliment</button></div>
+      <nav class="tabs" aria-label="Sections"><button class="tab active" data-tab="generic" type="button">Catalogue générique</button><button class="tab" data-tab="catalog" type="button">Référentiel Ciqual (avancé)</button><button class="tab" data-tab="imports" type="button">Imports Ciqual</button><button class="tab" data-tab="audit" type="button">Journal des modifications</button></nav>
       <section id="catalog-view" class="view catalog-layout">
         <aside class="panel browse-panel" aria-label="Recherche d’aliments">
           <form id="search-form"><label for="search">Nom, synonyme ou tag</label><div class="search-line"><input id="search" type="search" maxlength="300" placeholder="Riz basmati, compote…"><button type="submit" class="secondary">Chercher</button></div></form>
@@ -38,6 +38,19 @@
           <div class="pagination"><button id="previous" class="secondary" type="button">← Précédent</button><span id="page-label"></span><button id="next" class="secondary" type="button">Suivant →</button></div>
         </aside>
         <section id="editor" class="panel editor-panel" aria-label="Fiche aliment"><div class="empty-editor"><span class="eyebrow">Chaque détail compte</span><h2>Choisissez un aliment</h2><p>Consultez ses références ou enrichissez ses synonymes et ses tags.</p></div></section>
+      </section>
+      <section id="generic-view" class="view hidden catalog-layout">
+        <aside class="panel browse-panel" aria-label="Aliments du catalogue générique">
+          <div class="section-heading"><h2>Catalogue générique</h2><button id="generic-new" class="primary" type="button">+ Ajouter</button></div>
+          <p class="hint">Les valeurs et noms saisis ici alimentent directement la dictée dans Diablotin. Les références Ciqual officielles restent intactes.</p>
+          <label for="generic-search">Filtrer les aliments</label>
+          <input id="generic-search" type="search" maxlength="120" placeholder="Riz, pâtes, légumes…">
+          <div class="list-meta"><span id="generic-count"></span><button id="generic-refresh" class="quiet" type="button">Actualiser</button></div>
+          <div id="generic-list" class="food-list" aria-live="polite"></div>
+        </aside>
+        <section id="generic-editor" class="panel editor-panel" aria-label="Modifier un aliment générique">
+          <div class="empty-editor"><h2>Choisissez un aliment</h2><p>Modifiez sa valeur, ses synonymes ou son état.</p></div>
+        </section>
       </section>
       <section id="imports-view" class="view panel hidden"><div class="section-heading"><div><h2>Imports Ciqual</h2><p>Recharge le fichier officiel fourni avec cette version du service. Un fichier déjà importé ne crée pas de doublons.</p></div><button id="import-ciqual" class="primary" type="button">Lancer l’import fourni</button></div><p class="hint">Pas de téléchargement automatique de nouvelles éditions ni de dépôt de fichier libre. Seuls les imports terminés sont conservés ; une erreur est signalée à l’écran.</p><div id="import-result" aria-live="polite"></div><div id="import-list" class="table-wrap"></div></section>
       <section id="audit-view" class="view panel hidden"><div class="section-heading"><div><h2>Journal des modifications</h2><p>Les 50 dernières actions depuis l’installation de l’interface.</p></div><button id="refresh-audit" class="secondary" type="button">Actualiser</button></div><p class="hint">Compte administrateur unique : les actions ne distinguent pas plusieurs personnes. Ce journal n’est pas une preuve inviolable.</p><div id="audit-list"></div></section>

@@ -24,6 +24,7 @@
     return !state.dirty || window.confirm("Vous avez des changements non enregistrés. Les abandonner ?");
   }
   function showLogin() {
+    genericFoods = []; genericEditing = null; genericDirty = false;
     state.csrf = ""; state.username = ""; state.epoch++; state.searchVersion++; state.detailVersion++; state.food = null; state.dirty = false;
     $("#admin-password").value = "";
     $("#workspace").classList.add("hidden"); $("#logout").classList.add("hidden");
@@ -147,11 +148,111 @@
   function renderAudit(container, entries) {
     container.innerHTML = entries.length ? entries.map((item) => `<article class="audit-entry"><strong>${escape(actionNames[item.action] || item.action)}</strong><p>${escape(item.after.canonical_name || item.after.source || "Catalogue")} · ${escape(date(item.created_at))} · Administration Food Catalog</p><details><summary>Voir les données avant / après</summary><pre>${escape(JSON.stringify({avant: item.before, apres: item.after}, null, 2))}</pre></details></article>`).join("") : '<p class="empty">Aucune action enregistrée.</p>';
   }
+
+  let genericFoods = [];
+  let genericEditing = null;
+  let genericDirty = false;
+  function genericConfirmLeave() {
+    return !genericDirty || window.confirm("Abandonner les modifications non enregistrées de cet aliment générique ?");
+  }
+  async function loadGenerics() {
+    genericFoods = await api("/generic-foods");
+    renderGenericList();
+  }
+  function renderGenericList() {
+    const term = $("#generic-search").value.trim().toLocaleLowerCase("fr");
+    const items = genericFoods.filter((food) =>
+      [food.display_name, ...food.aliases].some((value) => value.toLocaleLowerCase("fr").includes(term))
+    );
+    $("#generic-count").textContent = items.length + " aliment(s) affiché(s), " + genericFoods.length + " au total";
+    $("#generic-list").innerHTML = items.map((food) =>
+      `<button type="button" class="food-item${food.slug === genericEditing ? " selected" : ""}" data-generic-slug="${escape(food.slug)}">
+        <strong>${escape(food.display_name)}${food.active ? "" : " · Désactivé"}</strong>
+        <small>${escape(food.carbs_per_100g == null ? "Non renseigné" : number(food.carbs_per_100g) + " g / 100 g")} · ${food.carbs_override === null ? "Moyenne Ciqual" : "Valeur administrée"}</small>
+      </button>`
+    ).join("") || '<p class="empty">Aucun aliment générique trouvé.</p>';
+  }
+  function renderGenericEditor(food = null) {
+    genericEditing = food?.slug || null;
+    genericDirty = false;
+    const creating = !food;
+    $("#generic-editor").innerHTML = `
+      <div class="editor-heading"><span class="eyebrow">${creating ? "Création" : "Modification du catalogue générique"}</span>
+      <h2>${escape(food?.display_name || "Nouvel aliment")}</h2>
+      <p>${creating ? "Cet aliment sera immédiatement disponible dans les nouvelles recherches après enregistrement." : "Code : " + escape(food.slug)}</p></div>
+      <form id="generic-form"><div class="form-grid">
+        <div class="field full"><label for="generic-name">Nom de l'aliment</label>
+        <input id="generic-name" name="display_name" maxlength="120" minlength="2" required value="${escape(food?.display_name || "")}" placeholder="Ex. Purée de patate douce"></div>
+        <div class="field"><label for="generic-carbs">Glucides pour 100 g</label>
+        <input id="generic-carbs" name="carbs_per_100g" type="number" step="any" min="0" max="100"
+          ${creating || (food && !food.ciqual_codes?.length) ? "required" : ""} placeholder="${food?.carbs_override === null && food?.carbs_per_100g != null ? "Valeur Ciqual calculée : " + number(food.carbs_per_100g) : ""}" value="${food?.carbs_override ?? (food?.ciqual_codes?.length ? "" : food?.carbs_per_100g ?? "")}"></div>
+        <div class="field full"><label for="generic-aliases">Synonymes (un par ligne)</label>
+        <textarea id="generic-aliases" name="aliases" placeholder="Autres appellations utilisées à la dictée">${escape((food?.aliases || []).join("\n"))}</textarea></div>
+      </div>
+      ${food?.ciqual_codes?.length && food?.carbs_override === null
+        ? '<p class="hint">Valeur initiale calculée à partir de références Ciqual. Laissez le champ vide pour conserver la moyenne Ciqual ; saisissez une valeur pour la remplacer dans le catalogue générique.</p>'
+        : '<p class="hint">Valeur utilisée lors des prochaines dictées et recherches. Les références officielles Ciqual ne sont pas modifiées.</p>'}
+      <div class="form-actions"><button class="primary" type="submit">${creating ? "Créer l'aliment" : "Enregistrer les modifications"}</button></div>
+      </form>
+      ${creating ? "" : `<div class="reference-section"><h3>Disponibilité</h3><p class="hint">Un aliment désactivé ne sera plus proposé. Il peut être réactivé.</p>
+        <button id="generic-toggle" class="secondary" type="button">${food.active ? "Désactiver cet aliment" : "Réactiver cet aliment"}</button>
+      </div>`}`;
+    const form = $("#generic-form");
+    form.addEventListener("input", () => {genericDirty = true;});
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      busy(form.querySelector('[type="submit"]'), async () => {
+        const name = $("#generic-name").value.trim();
+        const raw = $("#generic-carbs").value.trim();
+        if ((raw === "" && (creating || !food?.ciqual_codes?.length)) || (raw !== "" && !Number.isFinite(Number(raw)))) throw new Error("Indiquez les glucides pour 100 g.");
+        const payload = {
+          display_name: name,
+          carbs_per_100g: raw === "" ? null : Number(raw),
+          aliases: [...new Set($("#generic-aliases").value.split("\n").map(v => v.trim()).filter(Boolean))],
+        };
+        if (!window.confirm("Enregistrer cet aliment dans le catalogue générique ?")) return;
+        const saved = await api(creating ? "/generic-foods" : "/generic-foods/" + encodeURIComponent(food.slug), {
+          method: creating ? "POST" : "PUT", body: JSON.stringify(payload),
+        });
+        genericDirty = false;
+        await loadGenerics();
+        renderGenericEditor(saved);
+        notify(creating ? "Aliment générique ajouté." : "Aliment générique mis à jour.");
+      });
+    });
+    if (!creating) $("#generic-toggle").addEventListener("click", (event) => busy(event.target, async () => {
+      if (!genericConfirmLeave()) return;
+      if (!window.confirm(food.active ? "Désactiver cet aliment du catalogue générique ?" : "Réactiver cet aliment ?")) return;
+      const saved = await api("/generic-foods/" + encodeURIComponent(food.slug) + (food.active ? "" : "/restore"), {
+        method: food.active ? "DELETE" : "POST",
+      });
+      await loadGenerics(); renderGenericEditor(saved);
+      notify(saved.active ? "Aliment réactivé." : "Aliment désactivé.");
+    }));
+    renderGenericList();
+  }
+  $("#generic-refresh").addEventListener("click", (event) => busy(event.target, loadGenerics));
+  $("#generic-search").addEventListener("input", renderGenericList);
+  $("#generic-new").addEventListener("click", () => {
+    if (genericConfirmLeave()) renderGenericEditor();
+  });
+  $("#generic-list").addEventListener("click", (event) => {
+    const target = event.target.closest("[data-generic-slug]");
+    if (!target || !genericConfirmLeave()) return;
+    const food = genericFoods.find((item) => item.slug === target.dataset.genericSlug);
+    if (food) {
+      renderGenericEditor(food);
+      if (window.innerWidth < 850) $("#generic-editor").scrollIntoView({behavior: "smooth"});
+    }
+  });
+
   async function tab(name) {
     if (name !== "catalog" && !leaveEditor()) return;
+    if (name !== "generic" && !genericConfirmLeave()) return;
     if (name !== "catalog" && state.dirty) renderEditor(state.food);
     document.querySelectorAll(".view").forEach((view) => view.classList.toggle("hidden", view.id !== `${name}-view`));
     document.querySelectorAll(".tab").forEach((button) => button.classList.toggle("active", button.dataset.tab === name));
+    if (name === "generic") await loadGenerics();
     if (name === "imports") await loadImports();
     if (name === "audit") renderAudit($("#audit-list"), await api("/audit"));
   }
@@ -159,9 +260,10 @@
     state.csrf = session.csrf_token; state.username = session.username; state.epoch++;
     state.query = ""; state.offset = 0; $("#search").value = "";
     await loadFoods();
+    await loadGenerics();
     $("#login-panel").classList.add("hidden"); $("#workspace").classList.remove("hidden"); $("#logout").classList.remove("hidden");
     $("#editor").innerHTML = '<div class="empty-editor"><span class="eyebrow">Chaque détail compte</span><h2>Choisissez un aliment</h2><p>Consultez ses références ou enrichissez ses synonymes et ses tags.</p></div>';
-    await tab("catalog");
+    await tab("generic");
   }
   $("#login-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -191,7 +293,12 @@
       if (window.innerWidth < 850) $("#editor").scrollIntoView({behavior: "smooth"});
     });
   });
-  $("#new-food").addEventListener("click", async () => {if (leaveEditor()) {state.detailVersion++; await tab("catalog"); renderEditor(null); $("#field-canonical_name").focus();}});
+  $("#new-food").addEventListener("click", async () => {
+    if (!leaveEditor() || !genericConfirmLeave()) return;
+    await tab("generic");
+    renderGenericEditor();
+    $("#generic-name").focus();
+  });
   $("#editor").addEventListener("click", (event) => {
     const button = event.target.closest("[data-prefer]");
     if (!button || !leaveEditor()) return;

@@ -24,6 +24,7 @@ from .config import get_settings
 from .database import SessionLocal, get_db
 from .importer import ImportVersionConflict, apply_curated_catalog, import_ciqual
 from .models import Food
+from .generic import seed_generic_foods
 from .schemas import FoodOut, FoodWrite, ImportResult
 
 
@@ -33,12 +34,14 @@ async def lifespan(_: FastAPI):
         if get_settings().auto_import_ciqual:
             import_ciqual(db)
         apply_curated_catalog(db)
+        seed_generic_foods(db)
+        db.commit()
     yield
 
 
 app = FastAPI(
     title="Food Catalog API",
-    version="0.3.0",
+    version="0.5.0",
     description=(
         "Generic food composition and search service. "
         "Do not send patient identifiers, meals, glucose data or medical context."
