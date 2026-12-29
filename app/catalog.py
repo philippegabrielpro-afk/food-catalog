@@ -132,7 +132,7 @@ def list_search(db: Session, query: str, limit: int, *, scope: str = "all") -> l
     def relevant(food: Food) -> bool:
         labels = [food.normalized_name, *(alias.normalized_value for alias in food.aliases)]
         return any(
-            term.startswith(token) or token.startswith(term)
+            token.startswith(term)
             for label in labels
             for token in label.split()
             for term in query_tokens
