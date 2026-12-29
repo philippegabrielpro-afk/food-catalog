@@ -263,7 +263,7 @@
     await loadGenerics();
     $("#login-panel").classList.add("hidden"); $("#workspace").classList.remove("hidden"); $("#logout").classList.remove("hidden");
     $("#editor").innerHTML = '<div class="empty-editor"><span class="eyebrow">Chaque détail compte</span><h2>Choisissez un aliment</h2><p>Consultez ses références ou enrichissez ses synonymes et ses tags.</p></div>';
-    await tab("catalog");
+    await tab("generic");
   }
   $("#login-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -293,7 +293,12 @@
       if (window.innerWidth < 850) $("#editor").scrollIntoView({behavior: "smooth"});
     });
   });
-  $("#new-food").addEventListener("click", async () => {if (leaveEditor()) {state.detailVersion++; await tab("catalog"); renderEditor(null); $("#field-canonical_name").focus();}});
+  $("#new-food").addEventListener("click", async () => {
+    if (!leaveEditor() || !genericConfirmLeave()) return;
+    await tab("generic");
+    renderGenericEditor();
+    $("#generic-name").focus();
+  });
   $("#editor").addEventListener("click", (event) => {
     const button = event.target.closest("[data-prefer]");
     if (!button || !leaveEditor()) return;
