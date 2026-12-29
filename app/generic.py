@@ -147,6 +147,11 @@ def search_generic(db: Session, query: str, limit: int, matcher) -> list[dict]:
         if relevant(item.get("display_name") or item["canonical_name"]):
             ranked.append((float(item.get("match_score") or 0), item))
     for group in groups:
+        # Accents matter here: pâté (meat spread) is not pâte(s) (pasta).
+        # Without this guard, the accent-insensitive fuzzy fallback can
+        # still propose the cooked-pasta generic for an explicit "pâté".
+        if group.slug == "pates_cuites" and raw_query.split()[0].strip(".,;:!?") in {"pâté", "pâtés"}:
+            continue
         if not relevant(group.name):
             continue
         item = materialize_group(db, group)
