@@ -400,3 +400,30 @@ def test_generic_admin_does_not_accept_consumer_credentials(client):
     assert client.post("/v1/admin/generic-foods", headers=consumer, json={}).status_code == 401
     assert client.put("/v1/admin/generic-foods/riz_blanc_cuit", headers=consumer, json={}).status_code == 401
     assert client.delete("/v1/admin/generic-foods/riz_blanc_cuit", headers=consumer).status_code == 401
+
+
+
+def test_production_localhost_ssh_tunnel_login_is_same_origin_only(client):
+    auth_module._login_failures.clear()
+    settings = get_settings()
+    previous = settings.environment
+    settings.environment = "production"
+    try:
+        # localhost is accessed over an authenticated SSH tunnel; the VPS API
+        # is bound to 127.0.0.1 and never exposed on a public interface.
+        response = client.post(
+            "/v1/admin/session",
+            headers={"Origin": "http://localhost:8080", "Host": "localhost:8080"},
+            json={"username": "admin", "password": "dev-admin-password"},
+        )
+        assert response.status_code == 200
+        assert "Secure" in response.headers["set-cookie"]
+        blocked = client.post(
+            "/v1/admin/session",
+            headers={"Origin": "http://example.com:8080", "Host": "example.com:8080"},
+            json={"username": "admin", "password": "dev-admin-password"},
+        )
+        assert blocked.status_code == 403
+    finally:
+        settings.environment = previous
+        auth_module._login_failures.clear()
