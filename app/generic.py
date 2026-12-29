@@ -122,6 +122,12 @@ def search_generic(db: Session, query: str, limit: int, matcher) -> list[dict]:
     # This is deliberately explicit: auto-collapsing unrelated recipes can
     # conceal nutritionally important carbohydrate differences.
     broad_defaults = {"riz": "riz_blanc_cuit"}
+    # Distinguish French pasta "pâte(s)" from meat "pâté": normalization
+    # removes accents, so the raw word must be checked before alias routing.
+    raw_query = query.strip().casefold()
+    if raw_query in {"pâte", "pâtes", "pates", "pate"}:
+        broad_defaults["pate"] = "pates_cuites"
+        broad_defaults["pates"] = "pates_cuites"
     if normalized in broad_defaults:
         group = next(group for group in groups if group.slug == broad_defaults[normalized])
         item = materialize_group(db, group)
