@@ -232,3 +232,32 @@ def test_generic_rice_broad_search_and_precise_variants():
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+
+def test_pasta_names_from_dictation_are_not_confused_with_pate():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine) as db:
+            import_ciqual(db)
+            from app.importer import apply_curated_catalog
+            apply_curated_catalog(db)
+            for query in ("Pâte", "Pâtes", "pates", "Pâtes cuites"):
+                foods = list_search(db, query, 10, scope="generic")
+                assert foods, query
+                assert foods[0]["display_name"] == "Pâtes cuites", query
+                assert foods[0]["reference"]["source"] == "FoodCatalogGeneric", query
+                assert foods[0]["reference"]["external_code"] == "pates_cuites", query
+                assert foods[0]["reference"]["carbs_per_100g"] is not None, query
+            pate = list_search(db, "Pâté", 10, scope="generic")
+            assert not any(
+                food["reference"]["source"] == "FoodCatalogGeneric"
+                and food["reference"]["external_code"] == "pates_cuites"
+                for food in pate
+            )
+            full = list_search(db, "Pâte", 10, scope="all")
+            assert len(full) > 1
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
