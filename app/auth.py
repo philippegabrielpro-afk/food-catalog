@@ -121,7 +121,11 @@ def _origin_is_allowed(request: Request) -> bool:
         return True
     origin = request.headers.get("origin", "")
     parsed = urlsplit(origin)
-    return parsed.scheme == "https" and parsed.netloc == request.headers.get("host", "")
+    host = request.headers.get("host", "")
+    if parsed.scheme == "https" and parsed.netloc == host:
+        return True
+    # SSH port-forward to the API's VPS-local binding; reject non-loopback hosts.
+    return parsed.scheme == "http" and parsed.netloc == host and parsed.hostname in {"localhost", "127.0.0.1"}
 
 
 def _rate_key(request: Request, username: str) -> str:
