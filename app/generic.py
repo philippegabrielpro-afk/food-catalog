@@ -112,7 +112,7 @@ def search_generic(db: Session, query: str, limit: int, matcher) -> list[dict]:
         # Require a matching token or prefix to avoid noisy suggestions.
         tokens = normalize_text(name).split()
         return any(
-            candidate.startswith(term) or term.startswith(candidate)
+            candidate.startswith(term)
             for term in query_tokens for candidate in tokens
         )
 
