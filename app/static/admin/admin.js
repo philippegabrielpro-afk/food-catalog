@@ -185,12 +185,12 @@
         <input id="generic-name" name="display_name" maxlength="120" minlength="2" required value="${escape(food?.display_name || "")}" placeholder="Ex. Purée de patate douce"></div>
         <div class="field"><label for="generic-carbs">Glucides pour 100 g</label>
         <input id="generic-carbs" name="carbs_per_100g" type="number" step="any" min="0" max="100"
-          ${creating ? "required" : ""} value="${food?.carbs_per_100g ?? ""}"></div>
+          ${creating || (food && !food.ciqual_codes?.length) ? "required" : ""} placeholder="${food?.carbs_override === null && food?.carbs_per_100g != null ? "Valeur Ciqual calculée : " + number(food.carbs_per_100g) : ""}" value="${food?.carbs_override ?? (food?.ciqual_codes?.length ? "" : food?.carbs_per_100g ?? "")}"></div>
         <div class="field full"><label for="generic-aliases">Synonymes (un par ligne)</label>
         <textarea id="generic-aliases" name="aliases" placeholder="Autres appellations utilisées à la dictée">${escape((food?.aliases || []).join("\n"))}</textarea></div>
       </div>
       ${food?.ciqual_codes?.length && food?.carbs_override === null
-        ? '<p class="hint">Valeur initiale calculée à partir de références Ciqual. Toute modification crée une valeur administrée distincte de Ciqual.</p>'
+        ? '<p class="hint">Valeur initiale calculée à partir de références Ciqual. Laissez le champ vide pour conserver la moyenne Ciqual ; saisissez une valeur pour la remplacer dans le catalogue générique.</p>'
         : '<p class="hint">Valeur utilisée lors des prochaines dictées et recherches. Les références officielles Ciqual ne sont pas modifiées.</p>'}
       <div class="form-actions"><button class="primary" type="submit">${creating ? "Créer l'aliment" : "Enregistrer les modifications"}</button></div>
       </form>
@@ -204,10 +204,10 @@
       busy(form.querySelector('[type="submit"]'), async () => {
         const name = $("#generic-name").value.trim();
         const raw = $("#generic-carbs").value.trim();
-        if (raw === "" || !Number.isFinite(Number(raw))) throw new Error("Indiquez les glucides pour 100 g.");
+        if ((raw === "" && (creating || !food?.ciqual_codes?.length)) || (raw !== "" && !Number.isFinite(Number(raw)))) throw new Error("Indiquez les glucides pour 100 g.");
         const payload = {
           display_name: name,
-          carbs_per_100g: Number(raw),
+          carbs_per_100g: raw === "" ? null : Number(raw),
           aliases: [...new Set($("#generic-aliases").value.split("\n").map(v => v.trim()).filter(Boolean))],
         };
         if (!window.confirm("Enregistrer cet aliment dans le catalogue générique ?")) return;
