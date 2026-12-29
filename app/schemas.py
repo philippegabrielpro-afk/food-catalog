@@ -147,3 +147,38 @@ class ImportResult(BaseModel):
     foods_created: int
     foods_updated: int
     duplicate: bool = False
+
+
+class GenericFoodCreate(BaseModel):
+    display_name: str = Field(min_length=2, max_length=120)
+    aliases: list[Alias] = Field(default_factory=list, max_length=30)
+    carbs_per_100g: float = Field(ge=0, le=100, allow_inf_nan=False)
+    model_config = {"extra": "forbid"}
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def clean_name(cls, value):
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+
+class GenericFoodEdit(BaseModel):
+    display_name: str = Field(min_length=2, max_length=120)
+    aliases: list[Alias] = Field(default_factory=list, max_length=30)
+    # null resets a bundled food to its original Ciqual-derived mean.
+    carbs_per_100g: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    model_config = {"extra": "forbid"}
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def clean_name(cls, value):
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+
+class GenericFoodOut(BaseModel):
+    slug: str
+    display_name: str
+    aliases: list[str]
+    carbs_per_100g: float | None
+    carbs_override: float | None
+    ciqual_codes: list[str]
+    active: bool
