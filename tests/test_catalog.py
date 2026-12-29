@@ -180,9 +180,28 @@ def test_full_catalog_search_excludes_unrelated_fuzzy_matches():
             assert any(item["canonical_name"] == "Betterave rouge, crue" for item in foods)
             assert any(item["canonical_name"] == "Betterave rouge, cuite" for item in foods)
             assert any("salade de betterave" in item["canonical_name"].casefold() for item in foods)
+            assert not any("bette ou blette" in item["canonical_name"].casefold() for item in foods)
             assert not any("biscotte" in item["canonical_name"].casefold() for item in foods)
             assert not any("barre céréalière" in item["canonical_name"].casefold() for item in foods)
             assert not any("pêche" in item["canonical_name"].casefold() for item in foods)
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+
+def test_betterave_query_does_not_confuse_bette_with_beetroot():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine) as db:
+            import_ciqual(db)
+            foods = list_search(db, "betterave", 20, scope="all")
+            assert len(foods) == 3
+            assert all("betterave" in item["canonical_name"].casefold() for item in foods)
+            assert [x["display_name"] for x in list_search(db, "betterave", 20, scope="generic")] == ["Betterave"]
+            # Prefix autocomplete deliberately still accepts a shorter query ("bette")
+            # as a prefix of "betterave"; the full query must remain specific.
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
