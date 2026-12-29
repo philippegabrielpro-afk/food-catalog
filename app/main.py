@@ -41,7 +41,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Food Catalog API",
-    version="0.3.0",
+    version="0.5.0",
     description=(
         "Generic food composition and search service. "
         "Do not send patient identifiers, meals, glucose data or medical context."
