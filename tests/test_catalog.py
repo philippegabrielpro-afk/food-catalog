@@ -205,3 +205,30 @@ def test_betterave_query_does_not_confuse_bette_with_beetroot():
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
+
+
+
+def test_generic_rice_broad_search_and_precise_variants():
+    from app.generic import generic_groups
+    assert next(g for g in generic_groups() if g.slug == "riz_blanc_cuit").codes == ("9104", "9105")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine) as db:
+            import_ciqual(db)
+            from app.importer import apply_curated_catalog
+            apply_curated_catalog(db)
+            broad = list_search(db, "riz", 10, scope="generic")
+            assert len(broad) == 1
+            assert broad[0]["display_name"] == "Riz blanc cuit"
+            assert broad[0]["reference"]["source"] == "FoodCatalogGeneric"
+            assert broad[0]["reference"]["carbs_per_100g"] == pytest.approx((33.2 + 31.7) / 2)
+            basmati = list_search(db, "riz basmati", 10, scope="generic")
+            assert any(item["reference"]["external_code"] == "9125" for item in basmati)
+            complete = list_search(db, "riz complet", 10, scope="generic")
+            assert any(item["reference"]["external_code"] == "9103" for item in complete)
+            full = list_search(db, "riz", 20, scope="all")
+            assert len(full) > 1
+    finally:
+        Base.metadata.drop_all(engine)
+        engine.dispose()

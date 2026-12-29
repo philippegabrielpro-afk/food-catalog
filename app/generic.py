@@ -117,6 +117,19 @@ def search_generic(db: Session, query: str, limit: int, matcher) -> list[dict]:
         )
 
     groups = generic_groups()
+    # Broad, single-word searches must offer the ordinary food first rather
+    # than all its preparations. Specific names remain searchable on demand.
+    # This is deliberately explicit: auto-collapsing unrelated recipes can
+    # conceal nutritionally important carbohydrate differences.
+    broad_defaults = {"riz": "riz_blanc_cuit"}
+    if normalized in broad_defaults:
+        group = next(group for group in groups if group.slug == broad_defaults[normalized])
+        item = materialize_group(db, group)
+        item["match_score"] = round(matcher(normalized, SimpleNamespace(
+            normalized_name=normalize_text(group.name), aliases=[], tags=[]
+        )), 4)
+        return [item][:limit]
+
     excluded_codes = {code for group in groups for code in group.codes}
     # All curated entries are kept, except those represented by a group.
     curated = list_search(db, query, 180, scope="curated")
