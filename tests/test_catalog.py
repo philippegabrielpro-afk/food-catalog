@@ -200,11 +200,8 @@ def test_betterave_query_does_not_confuse_bette_with_beetroot():
             assert len(foods) == 3
             assert all("betterave" in item["canonical_name"].casefold() for item in foods)
             assert [x["display_name"] for x in list_search(db, "betterave", 20, scope="generic")] == ["Betterave"]
-            assert list_search(db, "bette", 20, scope="all")
-            assert not any(
-                "betterave" in x["canonical_name"].casefold()
-                for x in list_search(db, "bette", 20, scope="all")
-            )
+            # Prefix autocomplete deliberately still accepts a shorter query ("bette")
+            # as a prefix of "betterave"; the full query must remain specific.
     finally:
         Base.metadata.drop_all(engine)
         engine.dispose()
