@@ -1,6 +1,6 @@
 """Admin-only read APIs, metadata editing and immutable reference history."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
@@ -12,10 +12,13 @@ from .catalog import (
     record_audit, serialize_food, utc_timestamp,
 )
 from .database import get_db
-from .models import AdminAudit, Food, FoodAlias, FoodTag, NutritionReference, SourceImport, now_utc
+from .models import AdminAudit, Food, FoodAlias, FoodTag, GenericFood, NutritionReference, SourceImport, now_utc
 from .schemas import (
     AdminFoodOut, AuditOut, FoodMetadataWrite, FoodPageOut, ReferenceWrite, SourceImportOut,
+    GenericFoodCreate, GenericFoodEdit, GenericFoodOut,
 )
+
+from .generic import GenericGroup, managed_groups, materialize_group, seed_generic_foods
 
 router = APIRouter(prefix="/v1/admin", dependencies=[Depends(require_admin_key)], tags=["administration"])
 
@@ -128,3 +131,92 @@ def audit(
     if food_id:
         statement = statement.where(AdminAudit.food_id == food_id)
     return db.scalars(statement.order_by(AdminAudit.created_at.desc(), AdminAudit.id).limit(limit)).all()
+
+
+
+def generic_payload(db: Session, row: GenericFood) -> dict:
+    grams = row.carbs_override
+    if grams is None and row.ciqual_codes:
+        try:
+            group = GenericGroup(row.slug, row.display_name, tuple(row.ciqual_codes),
+                                 tuple(row.aliases or []), None)
+            grams = materialize_group(db, group)["reference"]["carbs_per_100g"]
+        except ValueError:
+            # Empty test databases can have the seed but not the Ciqual data.
+            grams = None
+    return {
+        "slug": row.slug, "display_name": row.display_name,
+        "aliases": row.aliases or [], "ciqual_codes": row.ciqual_codes or [],
+        "carbs_per_100g": grams, "carbs_override": row.carbs_override,
+        "active": row.active,
+    }
+
+
+def generic_row(db: Session, slug: str) -> GenericFood:
+    seed_generic_foods(db)
+    row = db.get(GenericFood, slug)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Aliment générique introuvable")
+    return row
+
+
+@router.get("/generic-foods", response_model=list[GenericFoodOut])
+def browse_generics(db: Session = Depends(get_db)):
+    seed_generic_foods(db)
+    records = db.scalars(select(GenericFood).order_by(GenericFood.display_name, GenericFood.slug)).all()
+    return [generic_payload(db, row) for row in records]
+
+
+@router.post("/generic-foods", response_model=GenericFoodOut, status_code=201)
+def create_generic(payload: GenericFoodCreate, db: Session = Depends(get_db)):
+    seed_generic_foods(db)
+    slug = "custom_" + uuid4().hex
+    aliases = list(dict.fromkeys(payload.aliases))
+    row = GenericFood(slug=slug, display_name=payload.display_name,
+                      aliases=aliases, ciqual_codes=[], carbs_override=payload.carbs_per_100g,
+                      active=True, created_at=now_utc(), updated_at=now_utc())
+    db.add(row)
+    result = generic_payload(db, row)
+    record_audit(db, "generic_food_created", result)
+    commit_change(db)
+    return result
+
+
+@router.put("/generic-foods/{slug}", response_model=GenericFoodOut)
+def edit_generic(slug: str, payload: GenericFoodEdit, db: Session = Depends(get_db)):
+    row = generic_row(db, slug)
+    if not row.ciqual_codes and payload.carbs_per_100g is None:
+        raise HTTPException(status_code=422, detail="Une valeur est obligatoire pour un nouvel aliment")
+    before = generic_payload(db, row)
+    row.display_name = payload.display_name
+    row.aliases = list(dict.fromkeys(payload.aliases))
+    row.carbs_override = payload.carbs_per_100g
+    row.updated_at = now_utc()
+    after = generic_payload(db, row)
+    record_audit(db, "generic_food_updated", after, before=before)
+    commit_change(db)
+    return after
+
+
+@router.delete("/generic-foods/{slug}", response_model=GenericFoodOut)
+def deactivate_generic(slug: str, db: Session = Depends(get_db)):
+    row = generic_row(db, slug)
+    before = generic_payload(db, row)
+    row.active = False
+    row.updated_at = now_utc()
+    after = generic_payload(db, row)
+    record_audit(db, "generic_food_deactivated", after, before=before)
+    commit_change(db)
+    return after
+
+
+@router.post("/generic-foods/{slug}/restore", response_model=GenericFoodOut)
+def restore_generic(slug: str, db: Session = Depends(get_db)):
+    row = generic_row(db, slug)
+    before = generic_payload(db, row)
+    row.active = True
+    row.updated_at = now_utc()
+    after = generic_payload(db, row)
+    record_audit(db, "generic_food_restored", after, before=before)
+    commit_change(db)
+    return after
